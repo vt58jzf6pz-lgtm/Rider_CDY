@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rider Test</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; touch-action: none; user-select: none; }
+    body { background: #090d16; color: #f8fafc; font-family: system-ui, sans-serif; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hud {
+      position: fixed; top: 16px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none; font-weight: 700;
+    }
+    .score { font-size: 24px; color: #38bdf8; }
+    .hint { font-size: 13px; color: #94a3b8; }
+    .restart {
+      position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+      padding: 12px 24px; border: none; border-radius: 12px;
+      background: #38bdf8; color: #090d16; font-size: 16px; font-weight: 800;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="score" id="score">0</div>
+    <div class="hint">Зажми: газ / сальто</div>
+  </div>
+  <button class="restart" id="restart">Ещё заезд</button>
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const restartBtn = document.getElementById('restart');
+
+    let w, h;
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let holding = false;
+    window.addEventListener('pointerdown', () => { holding = true; });
+    window.addEventListener('pointerup', () => { holding = false; });
+
+    function terrainY(x) {
+      return h * 0.62
+        + Math.sin(x * 0.0045) * 85
+        + Math.cos(x * 0.011) * 35;
+    }
+
+    let bike, cameraX, score, gameOver, lastTime;
+
+    function reset() {
+      bike = {
+        x: 160,
+        y: terrainY(160) - 24,
+        vx: 260,
+        vy: 0,
+        angle: 0,
+        angVel: 0,
+        grounded: true,
+        airSpin: 0
+      };
+      cameraX = 0;
+      score = 0;
+      gameOver = false;
+      lastTime = performance.now();
+      restartBtn.style.display = 'none';
+      scoreEl.textContent = '0';
+    }
+
+    restartBtn.addEventListener('click', reset);
+
+    function update(dt) {
+      if (gameOver) return;
+
+      const groundY = terrainY(bike.x) - 18;
+      const slope = terrainY(bike.x + 8) - terrainY(bike.x - 8);
+      const groundAngle = Math.atan2(slope, 16);
+
+      if (bike.grounded) {
+        if (holding) {
+          bike.vx = Math.min(640, bike.vx + 420 * dt - slope * 25 * dt);
+        } else {
+          bike.vx += (240 - bike.vx) * 2.2 * dt;
+        }
+        bike.angle += (groundAngle - bike.angle) * Math.min(1, 16 * dt);
+        bike.y = groundY;
+        bike.vy = 0;
+
+        if (slope < -3.2 && bike.vx > 270) {
+          bike.grounded = false;
+          bike.vy = -Math.abs(slope) * 38 - bike.vx * 0.25;
+          bike.angVel = -5.5;
+          bike.airSpin = 0;
+        }
+      } else {
+        bike.vy += 980 * dt;
+        bike.x += bike.vx * dt;
+        bike.y += bike.vy * dt;
+
+        if (holding) {
+          bike.angVel = -7.2;
+          bike.angle += bike.angVel * dt;
+          bike.airSpin += Math.abs(bike.angVel * dt);
+        } else {
+          bike.angVel *= 0.92;
+          bike.angle += bike.angVel * dt;
+        }
+
+        if (bike.y >= groundY) {
+          const diff = Math.abs(Math.atan2(Math.sin(bike.angle - groundAngle), Math.cos(bike.angle - groundAngle)));
+          if (diff > 1.15) {
+            gameOver = true;
+            restartBtn.style.display = 'block';
+            return;
+          }
+          const flips = Math.floor(bike.airSpin / (Math.PI * 1.65));
+          if (flips > 0) {
+            score += flips * 100;
+            bike.vx = Math.min(720, bike.vx + flips * 75);
+          }
+          bike.y = groundY;
+          bike.vy = 0;
+          bike.grounded = true;
+          bike.angle = groundAngle;
+          bike.angVel = 0;
+          bike.airSpin = 0;
+        }
+      }
+
+      if (bike.grounded) {
+        bike.x += bike.vx * dt;
+      }
+
+      score += Math.floor(bike.vx * dt * 0.08);
+      scoreEl.textContent = score;
+      cameraX = bike.x - w * 0.28;
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let sx = 0; sx <= w + 24; sx += 16) {
+        const wx = sx + cameraX;
+        ctx.lineTo(sx, terrainY(wx));
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fillStyle = '#131c2e';
+      ctx.fill();
+
+      ctx.beginPath();
+      for (let sx = 0; sx <= w + 24; sx += 16) {
+        const wx = sx + cameraX;
+        const sy = terrainY(wx);
+        if (sx === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      const bx = bike.x - cameraX;
+      const by = bike.y;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(bike.angle);
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(-14, 10, 8, 0, Math.PI * 2);
+      ctx.arc(14, 10, 8, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = gameOver ? '#ef4444' : '#f59e0b';
+      ctx.fillRect(-16, -6, 32, 10);
+      ctx.restore();
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.033, (now - lastTime) / 1000 || 0.016);
+      lastTime = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    reset();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
